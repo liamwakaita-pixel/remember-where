@@ -86,6 +86,23 @@ anon public key 本來就是給網頁用的公開金鑰，資料靠資料庫的�
 | `sw.js`、`manifest.webmanifest`、`icons/` | 加到主畫面用 |
 | `supabase/schema.sql` | 資料表、權限與照片空間 |
 
-## 更新網站後
+## 怎麼更新網站
+
+網站和資料是分開的：更新網站只會換掉程式和外觀，Supabase 裡的物品、收納地、照片都不受影響。
+
+改好的檔案推上 GitHub 之後，GitHub Pages 會自動重新發布，約 1～2 分鐘生效。
+
+- **在 GitHub 網頁上改**：打開 repo 裡要改的檔案 → 右上角鉛筆圖示 → 修改 → **Commit changes**
+- **在電腦上用 git**：在專案資料夾執行
+
+  ```powershell
+  git add -A
+  git commit -m "說明這次改了什麼"
+  git push
+  ```
+
+  換電腦或資料夾不見時，先用 `git clone https://github.com/liamwakaita-pixel/remember-where` 下載一份
+
+- 如果更新需要改資料表，會另外附一段 SQL，到 Supabase 的 SQL Editor 執行一次即可
 
 手機上如果還看到舊版，把 App 關掉重開一次即可。
