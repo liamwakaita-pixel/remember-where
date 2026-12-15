@@ -882,6 +882,7 @@ $('#main').addEventListener('click', async e => {
       case 'catRen': {
         const c = catMap.get(id), name = await askText('分類改名', c.name);
         if (!name || name === c.name) break;
+        if (S.cats.some(x => x.name === name)) { toast('已經有這個分類'); break; }
         const r = await api.update('categories', id, { name }); S.cats = S.cats.map(x => x.id === id ? r : x); refresh(); break;
       }
       case 'catDel': {
@@ -953,11 +954,33 @@ async function load() {
   const [cats, locs, items] = await Promise.all([api.all('categories'), api.all('locations'), api.all('items')]);
   S.cats = cats; S.locs = locs; S.items = items;
   if (!cats.length && !locs.length && !items.length) {
-    await api.upsert('categories', DEFAULT_CATS.map((name, sort) => ({ id: uuid(), name, sort })));
+    // 預設分類的 id 由帳號決定，就算同時執行兩次也只會有一份
+    const rows = await Promise.all(DEFAULT_CATS.map(async (name, sort) => ({ id: await seedId(S.user?.id || 'demo', sort), name, sort })));
+    await api.upsert('categories', rows);
     S.cats = await api.all('categories');
   }
+  await mergeDupCats();
   S.loadedAt = Date.now();
   index();
+}
+async function seedId(uid, k) {
+  if (!crypto.subtle) return uuid();
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${uid}:default-category:${k}`));
+  const h = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${(8 | (parseInt(h[16], 16) & 3)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+// 同名的分類合併成一個：物品改掛到最早建立的那個，其餘刪除
+async function mergeDupCats() {
+  const keep = new Map(), dups = [];
+  [...S.cats].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || (a.sort - b.sort)).forEach(c => {
+    const k = c.name.trim();
+    if (keep.has(k)) dups.push([c, keep.get(k)]); else keep.set(k, c);
+  });
+  for (const [dup, into] of dups) {
+    for (const it of S.items.filter(i => i.category_id === dup.id)) replaceItem(await api.update('items', it.id, { category_id: into.id }));
+    await api.remove('categories', dup.id);
+    S.cats = S.cats.filter(c => c.id !== dup.id);
+  }
 }
 async function enter(user) {
   S.user = user;
@@ -988,7 +1011,8 @@ if (!api) {
   api.start((ev, user) => {
     if (ev === 'PASSWORD_RECOVERY') { if (user) enter(user).then(setNewPassword); return; }
     if (!user) { S.user = null; S.ready = false; S.items = []; S.locs = []; S.cats = []; showAuth(); return; }
-    if (S.user?.id === user.id && (S.ready || ev === 'TOKEN_REFRESHED' || ev === 'USER_UPDATED')) return;
+    // 登入時 Supabase 會連續送出好幾個事件；同一個帳號只載入一次，避免重複建立預設分類
+    if (S.user?.id === user.id) return;
     enter(user);
   });
 }
