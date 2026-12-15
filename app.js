@@ -35,6 +35,7 @@ const store = {
 const errText = e => {
   const m = String(e?.message || e || '');
   if (/relation .* does not exist|Could not find the table|PGRST205|42P01/i.test(m + (e?.code || ''))) return '資料表還沒建立：請到 Supabase 的 SQL Editor 執行 supabase/schema.sql。';
+  if (/permission denied for (table|schema)|42501/i.test(m + (e?.code || ''))) return '資料表沒有開放存取權限：請到 Supabase 的 SQL Editor 再執行一次 supabase/schema.sql。';
   if (/Bucket not found/i.test(m)) return '照片空間還沒建立：請到 Supabase 的 SQL Editor 執行 supabase/schema.sql。';
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '連不上網路，請稍後再試。';
   if (/Invalid login credentials/i.test(m)) return 'Email 或密碼不對。';

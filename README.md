@@ -28,8 +28,13 @@
 ### 1. 建立 Supabase 專案
 
 1. 到 <https://supabase.com> 註冊並登入，按 **New project**
-2. 名稱隨意（例如 `remember-where`），資料庫密碼自己記好，Region 選 **Asia Pacific**（如果有細分的城市可選，挑東京或新加坡）
-3. 等專案建立完成（約 1～2 分鐘）
+2. 填寫：
+   - **GitHub (optional)**：不用連結，留空
+   - **Project name**：例如 `remember-where`
+   - **Database password**：按 Generate a password，自己存好（網站用不到，但之後管理資料庫可能要用）
+   - **Region**：**Asia-Pacific**
+   - **Data access**：三個選項都勾（就算沒勾，下一步的 SQL 也會補上權限）
+3. 按 **Create new project**，等 1～2 分鐘建立完成
 
 ### 2. 建立資料表
 

@@ -53,6 +53,11 @@ create index if not exists items_user_idx on public.items(user_id);
 create index if not exists locations_user_idx on public.locations(user_id);
 create index if not exists moves_item_idx on public.moves(item_id);
 
+-- 讓登入的使用者可以透過 API 存取這四張表
+-- （建立專案時沒勾「Grant API access to new tables automatically」也沒關係）
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.categories, public.locations, public.items, public.moves to authenticated;
+
 -- 每個人只能看到、修改自己的資料
 alter table public.categories enable row level security;
 alter table public.locations  enable row level security;
