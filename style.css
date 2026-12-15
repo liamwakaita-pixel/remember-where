@@ -88,7 +88,8 @@ img.broken{visibility:hidden}
 .selbar{display:flex;align-items:center;gap:10px;justify-content:space-between;background:var(--soft);border-radius:10px;padding:6px 6px 6px 12px;margin-bottom:6px}
 
 .chip{display:inline-flex;align-items:center;font-size:13px;line-height:1;padding:5px 9px;border-radius:99px;background:var(--soft);border:1px solid var(--line);color:var(--ink);text-decoration:none;white-space:nowrap}
-button.chip{cursor:pointer;min-height:32px}
+button.chip{cursor:pointer;min-height:36px;padding:6px 12px;font-size:14px}
+button.chip.on{background:var(--ink);color:var(--card);border-color:var(--ink)}
 .chip.warn{background:var(--warn-bg);color:var(--warn);border-color:transparent}
 .chip.bad{background:var(--bad-bg);color:var(--bad);border-color:transparent}
 .chip.lent{background:none;border-color:var(--accent);color:var(--accent)}

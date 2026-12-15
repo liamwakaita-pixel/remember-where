@@ -111,12 +111,14 @@ function demoApi() {
   let db = null;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { /* ignore */ }
   db = db || { categories: [], locations: [], items: [], moves: [], photos: {} };
+  db.tags = db.tags || [];
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(db)); }
     catch { throw new Error('這台裝置的瀏覽器空間滿了。示範模式只能放少量照片，接上雲端就沒有這個限制。'); }
   };
   const base = {
     categories: () => ({ sort: 0 }),
+    tags: () => ({ sort: 0 }),
     locations: () => ({ parent_id: null, note: '', photos: [] }),
     items: () => ({ category_id: null, location_id: null, stored_at: today(), quantity: 1, tags: [], note: '', photos: [], expires_at: null, lent_to: null, lent_at: null, moved_at: nowIso(), updated_at: nowIso() }),
     moves: () => ({ from_path: '', to_path: '', note: '', moved_at: nowIso() })
@@ -155,6 +157,7 @@ function demoApi() {
 /* ---------- state ---------- */
 const S = {
   user: null, ready: false, cats: [], locs: [], items: [],
+  tags: [], tagsOk: true,
   q: '', f: { cat: '', tag: '', st: '', sort: 'recent' },
   open: new Set(store.get('open', [])), deep: store.get('deep', true), sel: null, selLoc: null,
   urls: {}, urlAt: 0, loadedAt: 0
@@ -174,6 +177,7 @@ function index() {
   });
   kids.forEach(a => a.sort((x, y) => x.name.localeCompare(y.name, 'zh-Hant')));
   S.cats.sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name, 'zh-Hant'));
+  S.tags.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
   const direct = new Map();
   S.items.forEach(i => direct.set(i.location_id, (direct.get(i.location_id) || 0) + 1));
   totals = new Map();
@@ -193,7 +197,30 @@ const itemsIn = (id, deep) => { const set = new Set([id, ...(deep ? descendants(
 const treeOrder = () => { const out = []; const walk = (pid, d) => (kids.get(pid) || []).forEach(l => { out.push({ l, d }); walk(l.id, d + 1); }); walk('', 0); return out; };
 const replaceItem = r => { const k = S.items.findIndex(x => x.id === r.id); if (k >= 0) S.items[k] = r; else S.items.push(r); };
 const replaceLoc = r => { const k = S.locs.findIndex(x => x.id === r.id); if (k >= 0) S.locs[k] = r; else S.locs.push(r); };
-const allTags = () => { const m = new Map(); S.items.forEach(i => (i.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1))); return [...m].sort((a, b) => b[1] - a[1]).map(x => x[0]); };
+const tagCounts = () => { const m = new Map(); S.items.forEach(i => (i.tags || []).forEach(t => m.set(t, (m.get(t) || 0) + 1))); return m; };
+// 自訂的標籤清單在前，物品上用過但不在清單裡的接在後面（用得多的排前面）
+const allTags = () => {
+  const m = tagCounts(), saved = S.tags.map(t => t.name);
+  return [...saved, ...[...m.keys()].filter(t => !saved.includes(t)).sort((a, b) => m.get(b) - m.get(a))];
+};
+const splitTags = s => [...new Set(String(s).split(/[\s,，、]+/).map(x => x.trim()).filter(Boolean))];
+// 把新名稱加進標籤清單（已存在就略過）
+async function saveTags(names) {
+  if (!S.tagsOk) return;
+  for (const name of names) {
+    if (S.tags.some(t => t.name === name)) continue;
+    try { S.tags.push(await api.insert('tags', { name })); } catch (e) { console.warn(e); if (/tags|42P01|PGRST205/i.test(String(e?.message) + e?.code)) { S.tagsOk = false; return; } }
+  }
+}
+const catOptions = sel => `<option value="">（不分類）</option>${S.cats.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}<option value="__new">＋ 新增分類…</option>`;
+async function newCategory() {
+  const name = await askText('新增分類', '', '例如：露營用品');
+  if (!name) return null;
+  const ex = S.cats.find(c => c.name === name);
+  if (ex) return ex;
+  const c = await api.insert('categories', { name, sort: S.cats.length ? Math.max(...S.cats.map(x => x.sort)) + 1 : 0 });
+  S.cats.push(c); index(); return c;
+}
 const idleLimit = () => store.get('idle', 365);
 const touchedAt = i => i.updated_at || i.moved_at || i.created_at;
 const isIdle = i => (Date.now() - new Date(touchedAt(i))) / 864e5 >= idleLimit();
@@ -255,16 +282,16 @@ function ask(msg, okLabel = '確定', danger = false) {
   return new Promise(res => {
     const d = $('#ask');
     d.innerHTML = `<form method="dialog" class="form"><p>${esc(msg)}</p><div class="acts"><button type="button" class="btn" data-close>取消</button><button class="btn pri" value="yes" ${danger ? 'style="background:var(--bad);border-color:var(--bad);color:#fff"' : ''}>${esc(okLabel)}</button></div></form>`;
-    d.onclose = () => res(d.returnValue === 'yes');
-    d.returnValue = ''; d.showModal();
+    d.onclose = () => { if (!d.open) res(d.returnValue === 'yes'); };
+    d.returnValue = ''; if (d.open) d.close(); d.showModal();
   });
 }
 function askText(title, value = '', placeholder = '') {
   return new Promise(res => {
     const d = $('#ask');
     d.innerHTML = `<form method="dialog" class="form"><p><b>${esc(title)}</b></p><input id="askIn" maxlength="80" value="${esc(value)}" placeholder="${esc(placeholder)}"><div class="acts"><button type="button" class="btn" data-close>取消</button><button class="btn pri" value="yes">確定</button></div></form>`;
-    d.onclose = () => res(d.returnValue === 'yes' ? $('#askIn', d).value.trim() : null);
-    d.returnValue = ''; d.showModal(); $('#askIn', d).select();
+    d.onclose = () => { if (!d.open) res(d.returnValue === 'yes' ? $('#askIn', d).value.trim() : null); };
+    d.returnValue = ''; if (d.open) d.close(); d.showModal(); $('#askIn', d).select();
   });
 }
 function info(msg) { return ask(msg, '知道了'); }
@@ -491,6 +518,13 @@ function vMore() {
       <button class="ib" data-act="catDel" data-id="${esc(c.id)}" aria-label="刪除">×</button></div>`).join('') || '<p class="muted pad">沒有分類。</p>'}</div>
     <form class="addrow" id="catForm"><input id="catNew" placeholder="新增分類，例如：露營用品" maxlength="40" aria-label="新分類名稱"><button class="btn">新增</button></form>
   </section>
+  <section class="card"><h3>標籤</h3>
+    ${S.tagsOk ? '' : '<div class="banner">要先到 Supabase 的 SQL Editor 再執行一次 supabase/schema.sql，才能儲存標籤清單。在此之前，物品上的標籤照樣可以用。</div>'}
+    ${(() => { const m = tagCounts(); return allTags().map(t => `<div class="cat"><span>${esc(t)}</span><span class="n">${m.get(t) || 0} 件</span>
+      <button class="ib" data-act="tagRen" data-t="${esc(t)}" aria-label="改名">✎</button>
+      <button class="ib" data-act="tagDel" data-t="${esc(t)}" aria-label="刪除">×</button></div>`).join('') || '<p class="muted pad">還沒有標籤。</p>'; })()}
+    <form class="addrow" id="tagForm"><input id="tagNew2" placeholder="新增標籤，例如：出國用、冬季" maxlength="30" aria-label="新標籤名稱"><button class="btn">新增</button></form>
+  </section>
   <section class="card"><h3>收納箱 QR 標籤</h3>
     <p class="muted" style="margin:0 0 10px">印出來貼在箱子或抽屜上。用手機相機掃描，就會打開這個收納地，看到裡面有什麼。</p>
     <button class="btn" data-act="printPick" ${S.locs.length ? '' : 'disabled'}>選擇收納地並列印</button>
@@ -521,7 +555,36 @@ function vMore() {
     if (S.cats.some(c => c.name === name)) return toast('已經有這個分類');
     try { S.cats.push(await api.insert('categories', { name, sort: S.cats.length ? Math.max(...S.cats.map(c => c.sort)) + 1 : 0 })); refresh(); toast(`已新增分類「${name}」`); } catch (er) { fail(er); }
   };
+  $('#tagForm').onsubmit = async e => {
+    e.preventDefault();
+    const names = splitTags($('#tagNew2').value).filter(n => !allTags().includes(n));
+    if (!names.length) return toast($('#tagNew2').value.trim() ? '已經有這個標籤' : '請輸入標籤名稱');
+    if (!S.tagsOk) return info('要先到 Supabase 的 SQL Editor 再執行一次 supabase/schema.sql，才能儲存標籤清單。');
+    await saveTags(names); refresh(); toast(`已新增標籤：${names.join('、')}`);
+  };
   $('#importFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importJson(f); };
+}
+async function renameTag(old) {
+  const name = (await askText('標籤改名', old) || '').replace(/[\s,，、]+/g, '');
+  if (!name || name === old) return;
+  for (const it of S.items.filter(i => (i.tags || []).includes(old))) {
+    replaceItem(await api.update('items', it.id, { tags: [...new Set(it.tags.map(t => t === old ? name : t))] }));
+  }
+  const row = S.tags.find(t => t.name === old), exists = S.tags.some(t => t.name === name);
+  if (row && exists) { await api.remove('tags', row.id); S.tags = S.tags.filter(t => t !== row); }
+  else if (row) { const r = await api.update('tags', row.id, { name }); S.tags = S.tags.map(t => t === row ? r : t); }
+  else await saveTags([name]);
+  if (S.f.tag === old) S.f.tag = name;
+  refresh(); toast(`已改名為「${name}」`);
+}
+async function deleteTag(name) {
+  const its = S.items.filter(i => (i.tags || []).includes(name));
+  if (!await ask(`刪除標籤「${name}」？${its.length ? `${its.length} 件物品上的這個標籤會一起拿掉，物品本身不會刪除。` : ''}`, '刪除', true)) return;
+  for (const it of its) replaceItem(await api.update('items', it.id, { tags: it.tags.filter(t => t !== name) }));
+  const row = S.tags.find(t => t.name === name);
+  if (row) { await api.remove('tags', row.id); S.tags = S.tags.filter(t => t !== row); }
+  if (S.f.tag === name) S.f.tag = '';
+  refresh(); toast(`已刪除標籤「${name}」`);
 }
 
 /* ---------- forms ---------- */
@@ -564,15 +627,17 @@ function itemForm(item, presetLoc) {
   const it = item || { name: '', location_id: presetLoc || (locMap.has(store.get('lastLoc', '')) ? store.get('lastLoc', '') : ''), category_id: '', tags: [], quantity: 1, stored_at: today(), expires_at: '', note: '', photos: [] };
   let loc = it.location_id && locMap.has(it.location_id) ? it.location_id : '';
   const ph = photoPicker(it.photos || [], PH_MAX, PH_Q);
-  const tagSug = allTags().slice(0, 14);
+  const picked = new Set(it.tags || []);
   const d = openSheet(`<form class="form" id="itemF" novalidate>
     <header class="sh"><h2>${item ? '編輯物品' : '收東西'}</h2><button type="button" class="x" data-close aria-label="關閉">×</button></header>
     <div class="phs" id="phs"></div>${photoButtons}
     <label class="fld"><span>名稱 *</span><input name="name" maxlength="120" value="${esc(it.name)}" placeholder="例如：護照、聖誕燈串" autocomplete="off"></label>
     <div class="fld"><span>收納地 *</span><button type="button" class="pickloc" id="locBtn"></button></div>
-    <label class="fld"><span>分類</span><select name="category_id"><option value="">（不分類）</option>${S.cats.map(c => `<option value="${esc(c.id)}" ${c.id === it.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-    <label class="fld"><span>標籤 <small>用空白或逗號分隔</small></span><input name="tags" value="${esc((it.tags || []).join(' '))}" placeholder="冬季 出國用" autocomplete="off"></label>
-    ${tagSug.length ? `<div class="chips">${tagSug.map(t => `<button type="button" class="chip" data-addtag="${esc(t)}">＋${esc(t)}</button>`).join('')}</div>` : ''}
+    <label class="fld"><span>分類</span><select name="category_id">${catOptions(it.category_id)}</select></label>
+    <div class="fld"><span>標籤 <small>點一下選取，可以選很多個</small></span>
+      <div class="chips" id="tagBox"></div>
+      <div class="addrow" style="margin-top:4px"><input id="tagNew" maxlength="30" placeholder="新增標籤，例如：出國用" autocomplete="off" aria-label="新增標籤" enterkeyhint="done"><button type="button" class="btn" id="tagAdd">新增</button></div>
+    </div>
     <div class="two">
       <label class="fld"><span>數量</span><input name="quantity" type="number" min="0" inputmode="numeric" value="${esc(it.quantity ?? 1)}"></label>
       <label class="fld"><span>收納日期</span><input name="stored_at" type="date" value="${esc(it.stored_at || today())}"></label>
@@ -587,7 +652,22 @@ function itemForm(item, presetLoc) {
   showLoc();
   $('#locBtn', d).onclick = async () => { const r = await pickLoc(loc, { title: '放在哪裡？' }); if (r != null) { loc = r; showLoc(); } };
   $$('[data-ph]', d).forEach(inp => inp.onchange = () => { const fs = [...inp.files]; inp.value = ''; ph.add(fs, box); });
-  $$('[data-addtag]', d).forEach(b => b.onclick = () => { const t = f.tags; const cur = t.value.split(/[\s,，、]+/).filter(Boolean); if (!cur.includes(b.dataset.addtag)) t.value = [...cur, b.dataset.addtag].join(' '); });
+  const tagBox = $('#tagBox', d), tagNew = $('#tagNew', d);
+  const drawTags = () => {
+    const all = [...new Set([...allTags(), ...picked])];
+    tagBox.innerHTML = all.map(t => `<button type="button" class="chip${picked.has(t) ? ' on' : ''}" aria-pressed="${picked.has(t)}" data-tg="${esc(t)}">${picked.has(t) ? '✓ ' : ''}${esc(t)}</button>`).join('') || '<span class="muted" style="font-size:14px">還沒有標籤，在下面新增一個。</span>';
+  };
+  drawTags();
+  tagBox.onclick = e => { const b = e.target.closest('[data-tg]'); if (!b) return; const t = b.dataset.tg; picked.has(t) ? picked.delete(t) : picked.add(t); drawTags(); };
+  const addTag = async () => { const names = splitTags(tagNew.value); if (!names.length) return tagNew.focus(); names.forEach(n => picked.add(n)); tagNew.value = ''; drawTags(); await saveTags(names); };
+  $('#tagAdd', d).onclick = addTag;
+  tagNew.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addTag(); } };
+  let prevCat = f.category_id.value;
+  f.category_id.onchange = async () => {
+    if (f.category_id.value !== '__new') { prevCat = f.category_id.value; return; }
+    try { const c = await newCategory(); if (c) prevCat = c.id; } catch (er) { fail(er); }
+    f.category_id.innerHTML = catOptions(prevCat); f.category_id.value = prevCat;
+  };
   if (!item) setTimeout(() => f.name.focus(), 50);
   f.onsubmit = async e => {
     e.preventDefault();
@@ -599,12 +679,13 @@ function itemForm(item, presetLoc) {
       const photos = await ph.upload(btn);
       btn.textContent = '儲存中…';
       const data = {
-        name, location_id: loc, category_id: f.category_id.value || null,
-        tags: [...new Set(f.tags.value.split(/[\s,，、]+/).map(s => s.trim()).filter(Boolean))],
+        name, location_id: loc, category_id: (f.category_id.value !== '__new' && f.category_id.value) || null,
+        tags: [...picked, ...splitTags(tagNew.value).filter(t => !picked.has(t))],
         quantity: Math.max(0, parseInt(f.quantity.value, 10) || 0), stored_at: f.stored_at.value || today(),
         expires_at: f.expires_at.value || null, note: f.note.value.trim(), photos, updated_at: nowIso()
       };
       store.set('lastLoc', loc);
+      await saveTags(data.tags);
       if (item) {
         const moved = item.location_id !== loc;
         if (moved) data.moved_at = nowIso();
@@ -803,7 +884,7 @@ function exportCsv() {
 async function exportJson() {
   try {
     const strip = rs => rs.map(({ user_id, ...r }) => r);
-    const data = { app: '請記得我在哪', version: 1, exported_at: nowIso(), categories: strip(S.cats), locations: strip(S.locs), items: strip(S.items), moves: strip(await api.all('moves')) };
+    const data = { app: '請記得我在哪', version: 1, exported_at: nowIso(), categories: strip(S.cats), tags: strip(S.tags), locations: strip(S.locs), items: strip(S.items), moves: strip(await api.all('moves')) };
     download(`請記得我在哪_備份_${today()}.json`, new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
   } catch (e) { fail(e); }
 }
@@ -816,6 +897,7 @@ async function importJson(file) {
   try {
     toast('匯入中…');
     await api.upsert('categories', strip(data.categories));
+    if (S.tagsOk && Array.isArray(data.tags)) await api.upsert('tags', strip(data.tags).filter(t => !S.tags.some(x => x.name === t.name && x.id !== t.id)));
     const locs = strip(data.locations), byId = new Map(locs.map(l => [l.id, l]));
     const depth = l => { let n = 0, p = l, seen = new Set(); while (p && p.parent_id && byId.has(p.parent_id) && !seen.has(p.id)) { seen.add(p.id); p = byId.get(p.parent_id); n++; } return n; };
     await api.upsert('locations', locs.sort((a, b) => depth(a) - depth(b)));
@@ -892,6 +974,8 @@ $('#main').addEventListener('click', async e => {
         S.cats = S.cats.filter(x => x.id !== id); S.items.forEach(i => { if (i.category_id === id) i.category_id = null; });
         refresh(); break;
       }
+      case 'tagRen': await renameTag(b.dataset.t); break;
+      case 'tagDel': await deleteTag(b.dataset.t); break;
       case 'printPick': printPick(); break;
       case 'csv': exportCsv(); break;
       case 'json': exportJson(); break;
@@ -953,6 +1037,7 @@ function setNewPassword() {
 async function load() {
   const [cats, locs, items] = await Promise.all([api.all('categories'), api.all('locations'), api.all('items')]);
   S.cats = cats; S.locs = locs; S.items = items;
+  try { S.tags = await api.all('tags'); S.tagsOk = true; } catch (e) { console.warn('標籤清單無法載入', e); S.tags = []; S.tagsOk = false; }
   if (!cats.length && !locs.length && !items.length) {
     // 預設分類的 id 由帳號決定，就算同時執行兩次也只會有一份
     const rows = await Promise.all(DEFAULT_CATS.map(async (name, sort) => ({ id: await seedId(S.user?.id || 'demo', sort), name, sort })));
