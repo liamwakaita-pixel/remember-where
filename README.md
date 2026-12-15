@@ -28,7 +28,7 @@
 ### 1. 建立 Supabase 專案
 
 1. 到 <https://supabase.com> 註冊並登入，按 **New project**
-2. 名稱隨意（例如 `remember-where`），資料庫密碼自己記好，Region 選 **Northeast Asia (Tokyo)** 或 **Southeast Asia (Singapore)**
+2. 名稱隨意（例如 `remember-where`），資料庫密碼自己記好，Region 選 **Asia Pacific**（如果有細分的城市可選，挑東京或新加坡）
 3. 等專案建立完成（約 1～2 分鐘）
 
 ### 2. 建立資料表
