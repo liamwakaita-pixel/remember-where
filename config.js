@@ -4,6 +4,6 @@
 // anon key 本來就是給網頁用的公開金鑰，資料靠資料庫的權限規則保護，放在這裡是安全的。
 // 兩個都留空 = 示範模式：資料只存在這台裝置的瀏覽器裡。
 window.APP_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: ''
+  SUPABASE_URL: 'https://ykzuzcucmtzquanaqhii.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_VVw8QLN6g5xmXK_xiD7YlQ_11Ajr8R5'
 };
